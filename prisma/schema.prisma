@@ -55,6 +55,7 @@ model Property {
   price       Float
   location    String
   amenities   String[]
+  images  String[]  @default([])
   isAvailable Boolean         @default(true)
   categoryId  String
   category    Category        @relation(fields: [categoryId], references: [id])
