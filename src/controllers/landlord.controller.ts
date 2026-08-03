@@ -48,3 +48,13 @@ export const handleRentalRequest = async (req: Request, res: Response, next: Nex
     res.status(200).json({ success: true, message: `Request status updated to ${status}`, data: updatedRequest });
   } catch (error) { next(error); }
 };
+export const getLandlordProperties = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const properties = await prisma.property.findMany({
+      where: { landlordId: req.user?.id },
+      include: { category: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.status(200).json({ success: true, data: properties });
+  } catch (error) { next(error); }
+};
