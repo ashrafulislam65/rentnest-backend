@@ -43,11 +43,11 @@ export const getMe = async (req: Request, res: Response, next: NextFunction) => 
 };
 export const updateProfile = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name } = req.body;
+    const { name, avatar } = req.body;
     const user = await prisma.user.update({
       where: { id: req.user!.id },
-      data: { name },
-      select: { id: true, name: true, email: true, role: true, isBanned: true },
+      data: { name, avatar },
+      select: { id: true, name: true, email: true, role: true, isBanned: true, avatar: true },
     });
     res.status(200).json({ success: true, message: 'Profile updated', data: user });
   } catch (error) { next(error); }

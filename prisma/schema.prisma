@@ -33,6 +33,7 @@ model User {
   email      String          @unique
   password   String
   name       String
+  avatar  String?
   role       Role
   isBanned   Boolean         @default(false)
   properties Property[]
