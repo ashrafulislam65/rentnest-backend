@@ -8,23 +8,40 @@ export const getAllProperties = async (req: Request, res: Response, next: NextFu
 
     if (location) filters.location = { contains: String(location), mode: 'insensitive' };
     if (categoryId) filters.categoryId = String(categoryId);
-    if (priceMin || priceMax) {
+
+    const min = Number(priceMin);
+    const max = Number(priceMax);
+    if ((priceMin && !Number.isNaN(min)) || (priceMax && !Number.isNaN(max))) {
       filters.price = {};
-      if (priceMin) filters.price.gte = Number(priceMin);
-      if (priceMax) filters.price.lte = Number(priceMax);
+      if (priceMin && !Number.isNaN(min)) filters.price.gte = min;
+      if (priceMax && !Number.isNaN(max)) filters.price.lte = max;
     }
     if (amenities) {
-      filters.amenities = { hasEvery: String(amenities).split(',').map(a => a.trim()) };
+      filters.amenities = { hasEvery: String(amenities).split(',').map((a) => a.trim()).filter(Boolean) };
     }
 
-    const properties = await prisma.property.findMany({ where: filters, include: { category: true } });
+    const properties = await prisma.property.findMany({
+      where: filters,
+      include: { category: true },
+      orderBy: { createdAt: 'desc' },
+    });
     res.status(200).json({ success: true, data: properties });
   } catch (error) { next(error); }
 };
 
 export const getPropertyById = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const property = await prisma.property.findUnique({ where: { id: String(req.params.id) }, include: { category: true, reviews: true } });
+    const property = await prisma.property.findUnique({
+      where: { id: String(req.params.id) },
+      include: {
+        category: true,
+        landlord: { select: { id: true, name: true, avatar: true } },
+        reviews: {
+          include: { tenant: { select: { id: true, name: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
     if (!property) return res.status(404).json({ success: false, message: 'Property not found' });
     res.status(200).json({ success: true, data: property });
   } catch (error) { next(error); }
@@ -32,7 +49,7 @@ export const getPropertyById = async (req: Request, res: Response, next: NextFun
 
 export const getCategories = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const categories = await prisma.category.findMany();
+    const categories = await prisma.category.findMany({ orderBy: { name: 'asc' } });
     res.status(200).json({ success: true, data: categories });
   } catch (error) { next(error); }
 };

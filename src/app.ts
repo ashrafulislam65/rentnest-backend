@@ -12,9 +12,13 @@ import { reviewRoutes } from './routes/review.routes.js';
 
 const app: Application = express();
 
-app.use(cors());
-app.use(express.json());
-
+app.use(
+  cors({
+    // Set CORS_ORIGIN (comma separated) in production, e.g. https://your-frontend.vercel.app
+    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()) : true,
+  })
+);
+app.use(express.json({ limit: '1mb' }));
 
 app.get('/', (req: Request, res: Response) => {
   res.status(200).json({ success: true, message: "Welcome to RentNest API" });

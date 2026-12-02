@@ -1,11 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
 
-
 export const createProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const property = await prisma.property.create({
-      data: { ...req.body, landlordId: req.user?.id },
+      data: { ...req.body, landlordId: req.user!.id },
     });
     res.status(201).json({ success: true, message: 'Listing created', data: property });
   } catch (error) { next(error); }
@@ -13,17 +12,33 @@ export const createProperty = async (req: Request, res: Response, next: NextFunc
 
 export const updateProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const property = await prisma.property.update({
-      where: { id: String(req.params.id) },
-      data: req.body,
-    });
+    const id = String(req.params.id);
+    const owned = await prisma.property.findFirst({ where: { id, landlordId: req.user!.id } });
+    if (!owned) return res.status(404).json({ success: false, message: 'Listing not found' });
+
+    const property = await prisma.property.update({ where: { id }, data: req.body });
     res.status(200).json({ success: true, message: 'Listing updated', data: property });
   } catch (error) { next(error); }
 };
 
 export const deleteProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await prisma.property.delete({ where: { id: String(req.params.id) } });
+    const id = String(req.params.id);
+    const owned = await prisma.property.findFirst({ where: { id, landlordId: req.user!.id } });
+    if (!owned) return res.status(404).json({ success: false, message: 'Listing not found' });
+
+    const [rentals, reviews] = await Promise.all([
+      prisma.rentalRequest.count({ where: { propertyId: id } }),
+      prisma.review.count({ where: { propertyId: id } }),
+    ]);
+    if (rentals > 0 || reviews > 0) {
+      return res.status(409).json({
+        success: false,
+        message: 'This listing has rental history. Mark it unavailable instead of deleting it.',
+      });
+    }
+
+    await prisma.property.delete({ where: { id } });
     res.status(200).json({ success: true, message: 'Listing removed successfully' });
   } catch (error) { next(error); }
 };
@@ -31,8 +46,12 @@ export const deleteProperty = async (req: Request, res: Response, next: NextFunc
 export const getLandlordRequests = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const requests = await prisma.rentalRequest.findMany({
-      where: { property: { landlordId: req.user?.id } },
-      include: { tenant: true, property: true },
+      where: { property: { landlordId: req.user!.id } },
+      include: {
+        tenant: { select: { id: true, name: true, email: true, avatar: true } },
+        property: true,
+      },
+      orderBy: { createdAt: 'desc' },
     });
     res.status(200).json({ success: true, data: requests });
   } catch (error) { next(error); }
@@ -40,18 +59,29 @@ export const getLandlordRequests = async (req: Request, res: Response, next: Nex
 
 export const handleRentalRequest = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { status } = req.body; // APPROVED or REJECTED
-    const updatedRequest = await prisma.rentalRequest.update({
-      where: { id: String(req.params.id) },
-      data: { status },
+    const { status } = req.body;
+    if (status !== 'APPROVED' && status !== 'REJECTED') {
+      return res.status(400).json({ success: false, message: 'Status must be APPROVED or REJECTED' });
+    }
+
+    const id = String(req.params.id);
+    const request = await prisma.rentalRequest.findFirst({
+      where: { id, property: { landlordId: req.user!.id } },
     });
+    if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
+    if (request.status !== 'PENDING') {
+      return res.status(409).json({ success: false, message: `Request is already ${request.status}` });
+    }
+
+    const updatedRequest = await prisma.rentalRequest.update({ where: { id }, data: { status } });
     res.status(200).json({ success: true, message: `Request status updated to ${status}`, data: updatedRequest });
   } catch (error) { next(error); }
 };
+
 export const getLandlordProperties = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const properties = await prisma.property.findMany({
-      where: { landlordId: req.user?.id },
+      where: { landlordId: req.user!.id },
       include: { category: true },
       orderBy: { createdAt: 'desc' },
     });
