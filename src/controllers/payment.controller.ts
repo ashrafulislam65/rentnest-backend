@@ -102,3 +102,69 @@ export const getPaymentById = async (req: Request, res: Response, next: NextFunc
     res.status(200).json({ success: true, data: payment });
   } catch (error) { next(error); }
 };
+export const getInvoice = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const payment = await prisma.payment.findUnique({
+      where: { id: String(req.params.id) },
+      include: {
+        rentalRequest: {
+          include: {
+            tenant: { select: { id: true, name: true, email: true } },
+            property: {
+              include: { landlord: { select: { id: true, name: true, email: true } } },
+            },
+          },
+        },
+      },
+    });
+
+    if (!payment) return res.status(404).json({ success: false, message: 'Payment not found' });
+
+    const rental = payment.rentalRequest;
+    const allowed =
+      req.user!.role === 'ADMIN' ||
+      rental.tenantId === req.user!.id ||
+      rental.property.landlordId === req.user!.id;
+    if (!allowed) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this invoice' });
+    }
+    if (payment.status !== 'COMPLETED') {
+      return res.status(400).json({ success: false, message: 'Invoice is available after payment is completed' });
+    }
+
+    const issuedAt = payment.paidAt ?? payment.createdAt;
+    const invoiceNumber = `RN-${issuedAt.toISOString().slice(0, 10).replace(/-/g, '')}-${payment.id
+      .slice(0, 8)
+      .toUpperCase()}`;
+
+    res.status(200).json({
+      success: true,
+      data: {
+        invoiceNumber,
+        issuedAt,
+        status: 'PAID',
+        currency: 'USD',
+        paymentMethod: payment.method,
+        transactionId: payment.transactionId,
+        tenant: rental.tenant,
+        landlord: rental.property.landlord,
+        property: {
+          id: rental.property.id,
+          title: rental.property.title,
+          location: rental.property.location,
+        },
+        period: { startDate: rental.startDate, endDate: rental.endDate },
+        items: [
+          {
+            description: `Rent for ${rental.property.title}`,
+            quantity: 1,
+            unitPrice: payment.amount,
+            total: payment.amount,
+          },
+        ],
+        subtotal: payment.amount,
+        total: payment.amount,
+      },
+    });
+  } catch (error) { next(error); }
+};
