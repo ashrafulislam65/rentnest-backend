@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
+import { ACTIVITY, logActivity } from '../services/activityLog.js';
 
 export const getAllProperties = async (req: Request, res: Response, next: NextFunction) => {
   try {

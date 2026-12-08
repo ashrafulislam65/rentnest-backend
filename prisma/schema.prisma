@@ -39,6 +39,7 @@ model User {
   properties Property[]
   rentals    RentalRequest[]
   reviews    Review[]
+  activityLogs ActivityLog[]
   createdAt  DateTime        @default(now())
   updatedAt  DateTime        @updatedAt
 }
@@ -103,4 +104,25 @@ model Review {
   rating     Int
   comment    String
   createdAt  DateTime @default(now())
+}
+model ActivityLog {
+  id              String   @id @default(uuid())
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  role            Role?
+  action          String
+  status          String   @default("SUCCESS")
+  entityType      String?
+  entityId        String?
+  rentalRequestId String?
+  metadata        Json?
+  ip              String?
+  userAgent       String?
+  createdAt       DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([rentalRequestId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+  @@index([createdAt])
 }

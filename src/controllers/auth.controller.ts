@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import prisma from '../config/prisma.js';
+import { ACTIVITY, logActivity } from '../services/activityLog.js';
 
 const publicUserSelect = {
   id: true,
@@ -25,6 +26,7 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
       data: { name, email, password: hashedPassword, role },
       select: publicUserSelect,
     });
+    await logActivity(req, { action: ACTIVITY.AUTH_REGISTER, userId: user.id, role: user.role, entityType: 'USER', entityId: user.id });
 
     res.status(201).json({ success: true, message: 'User registered successfully', data: user });
   } catch (error) { next(error); }
@@ -35,14 +37,25 @@ export const loginUser = async (req: Request, res: Response, next: NextFunction)
     const { email, password } = req.body;
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user || !(await bcrypt.compare(password, user.password))) {
+      await logActivity(req, {
+        action: ACTIVITY.AUTH_LOGIN_FAILED,
+        status: 'FAILED',
+        userId: user?.id ?? null,
+        role: user?.role ?? null,
+        entityType: 'USER',
+        entityId: user?.id,
+        metadata: { email, reason: user ? 'wrong_password' : 'unknown_email' },
+      });
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
     if (user.isBanned) {
+      await logActivity(req, { action: ACTIVITY.AUTH_LOGIN_FAILED, status: 'FAILED', userId: user.id, role: user.role, entityType: 'USER', entityId: user.id, metadata: { email, reason: 'banned' } });
       return res.status(403).json({ success: false, message: 'Your account has been banned!' });
     }
 
     const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET!, { expiresIn: '1d' });
     const { password: _password, ...safeUser } = user;
+    await logActivity(req, { action: ACTIVITY.AUTH_LOGIN, userId: user.id, role: user.role, entityType: 'USER', entityId: user.id });
 
     res.status(200).json({ success: true, message: 'Login successful', data: { token, user: safeUser } });
   } catch (error) { next(error); }
@@ -67,6 +80,7 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
       data,
       select: publicUserSelect,
     });
+    await logActivity(req, { action: ACTIVITY.PROFILE_UPDATE, entityType: 'USER', entityId: req.user!.id, metadata: { fields: Object.keys(data) } });
     res.status(200).json({ success: true, message: 'Profile updated', data: user });
   } catch (error) { next(error); }
 };

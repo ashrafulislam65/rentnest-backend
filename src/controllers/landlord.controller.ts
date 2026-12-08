@@ -1,11 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
+import { ACTIVITY, logActivity } from '../services/activityLog.js';
 
 export const createProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const property = await prisma.property.create({
       data: { ...req.body, landlordId: req.user!.id },
     });
+    await logActivity(req, { action: ACTIVITY.PROPERTY_CREATE, entityType: 'PROPERTY', entityId: property.id, metadata: { title: property.title } });
     res.status(201).json({ success: true, message: 'Listing created', data: property });
   } catch (error) { next(error); }
 };
@@ -17,6 +19,7 @@ export const updateProperty = async (req: Request, res: Response, next: NextFunc
     if (!owned) return res.status(404).json({ success: false, message: 'Listing not found' });
 
     const property = await prisma.property.update({ where: { id }, data: req.body });
+    await logActivity(req, { action: ACTIVITY.PROPERTY_UPDATE, entityType: 'PROPERTY', entityId: id, metadata: { fields: Object.keys(req.body) } });
     res.status(200).json({ success: true, message: 'Listing updated', data: property });
   } catch (error) { next(error); }
 };
@@ -39,6 +42,7 @@ export const deleteProperty = async (req: Request, res: Response, next: NextFunc
     }
 
     await prisma.property.delete({ where: { id } });
+    await logActivity(req, { action: ACTIVITY.PROPERTY_DELETE, entityType: 'PROPERTY', entityId: id, metadata: { title: owned.title } });
     res.status(200).json({ success: true, message: 'Listing removed successfully' });
   } catch (error) { next(error); }
 };
@@ -74,6 +78,13 @@ export const handleRentalRequest = async (req: Request, res: Response, next: Nex
     }
 
     const updatedRequest = await prisma.rentalRequest.update({ where: { id }, data: { status } });
+        await logActivity(req, {
+      action: status === 'APPROVED' ? ACTIVITY.RENTAL_REQUEST_APPROVED : ACTIVITY.RENTAL_REQUEST_REJECTED,
+      entityType: 'RENTAL_REQUEST',
+      entityId: id,
+      rentalRequestId: id,
+      metadata: { propertyId: request.propertyId, tenantId: request.tenantId },
+    });
     res.status(200).json({ success: true, message: `Request status updated to ${status}`, data: updatedRequest });
   } catch (error) { next(error); }
 };

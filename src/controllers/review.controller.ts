@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
+import { ACTIVITY, logActivity } from '../services/activityLog.js';
 
 export const createReview = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -30,7 +31,7 @@ export const createReview = async (req: Request, res: Response, next: NextFuncti
     const review = await prisma.review.create({
       data: { propertyId: String(propertyId), tenantId: req.user!.id, rating, comment: comment.trim() },
     });
-
+    await logActivity(req, { action: ACTIVITY.REVIEW_CREATE, entityType: 'REVIEW', entityId: review.id, metadata: { propertyId: String(propertyId), rating } });
     res.status(201).json({ success: true, message: 'Review submitted', data: review });
   } catch (error) { next(error); }
 };

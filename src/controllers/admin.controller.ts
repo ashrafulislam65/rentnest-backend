@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
+import { ACTIVITY, logActivity } from '../services/activityLog.js';
 
 const safeUserSelect = {
   id: true,
@@ -36,6 +37,7 @@ export const toggleUserBan = async (req: Request, res: Response, next: NextFunct
     }
 
     const user = await prisma.user.update({ where: { id }, data: { isBanned }, select: safeUserSelect });
+    await logActivity(req, { action: isBanned ? ACTIVITY.ADMIN_USER_BAN : ACTIVITY.ADMIN_USER_UNBAN, entityType: 'USER', entityId: id, metadata: { email: target.email } });
     res.status(200).json({ success: true, message: 'User status updated successfully', data: user });
   } catch (error) { next(error); }
 };
@@ -67,6 +69,7 @@ export const createCategory = async (req: Request, res: Response, next: NextFunc
       return res.status(400).json({ success: false, message: 'Category name must be at least 2 characters' });
     }
     const category = await prisma.category.create({ data: { name } });
+    await logActivity(req, { action: ACTIVITY.ADMIN_CATEGORY_CREATE, entityType: 'CATEGORY', entityId: category.id, metadata: { name } });
     res.status(201).json({ success: true, message: 'Category created', data: category });
   } catch (error) { next(error); }
 };
@@ -78,6 +81,7 @@ export const updateCategory = async (req: Request, res: Response, next: NextFunc
       return res.status(400).json({ success: false, message: 'Category name must be at least 2 characters' });
     }
     const category = await prisma.category.update({ where: { id: String(req.params.id) }, data: { name } });
+    await logActivity(req, { action: ACTIVITY.ADMIN_CATEGORY_UPDATE, entityType: 'CATEGORY', entityId: category.id, metadata: { name } });
     res.status(200).json({ success: true, message: 'Category updated', data: category });
   } catch (error) { next(error); }
 };
@@ -90,6 +94,7 @@ export const deleteCategory = async (req: Request, res: Response, next: NextFunc
       return res.status(409).json({ success: false, message: 'This category is used by existing properties' });
     }
     await prisma.category.delete({ where: { id } });
+    await logActivity(req, { action: ACTIVITY.ADMIN_CATEGORY_DELETE, entityType: 'CATEGORY', entityId: id });
     res.status(200).json({ success: true, message: 'Category deleted' });
   } catch (error) { next(error); }
 };

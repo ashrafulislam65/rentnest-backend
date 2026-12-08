@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
+import { ACTIVITY, logActivity } from '../services/activityLog.js';
 
 export const submitRentalRequest = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -41,6 +42,13 @@ export const submitRentalRequest = async (req: Request, res: Response, next: Nex
 
     const rental = await prisma.rentalRequest.create({
       data: { propertyId: property.id, tenantId: req.user!.id, startDate: start, endDate: end },
+    });
+    await logActivity(req, {
+      action: ACTIVITY.RENTAL_REQUEST_CREATE,
+      entityType: 'RENTAL_REQUEST',
+      entityId: rental.id,
+      rentalRequestId: rental.id,
+      metadata: { propertyId: property.id, startDate, endDate },
     });
     res.status(201).json({ success: true, message: 'Rental request submitted', data: rental });
   } catch (error) { next(error); }
