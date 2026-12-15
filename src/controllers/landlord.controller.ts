@@ -1,14 +1,75 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
 import { ACTIVITY, logActivity } from '../services/activityLog.js';
-
+import { bookedCount } from '../services/availability.js';
 export const createProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const b = req.body;
+    const rooms: Array<{ name: string; price: number; capacity?: number; hasAttachedBath?: boolean; hasBalcony?: boolean }> =
+      Array.isArray(b.rooms) ? b.rooms : [];
+    const isLease = b.holderType === 'LEASEHOLDER';
+    // For a flat with rooms, the listing price is "starting from" the cheapest room
+    const price = rooms.length > 0 ? Math.min(...rooms.map((r) => r.price)) : b.price;
+
+    const category = await prisma.category.findUnique({ where: { id: String(b.categoryId) }, select: { id: true } });
+    if (!category) return res.status(400).json({ success: false, message: 'Category not found' });
+
     const property = await prisma.property.create({
-      data: { ...req.body, landlordId: req.user!.id },
+      data: {
+        title: b.title,
+        description: b.description,
+        price,
+        location: b.location,
+        amenities: b.amenities ?? [],
+        images: b.images ?? [],
+        categoryId: b.categoryId,
+        landlordId: req.user!.id,
+        genderPref: b.genderPref,
+        university: b.university,
+        distanceKm: b.distanceKm,
+        mealIncluded: b.mealIncluded,
+        holderType: isLease ? 'LEASEHOLDER' : 'OWNER',
+        verificationStatus: isLease ? 'PENDING' : 'VERIFIED',
+        rooms:
+          rooms.length > 0
+            ? {
+                create: rooms.map((r) => ({
+                  name: r.name,
+                  price: r.price,
+                  capacity: r.capacity ?? 1,
+                  hasAttachedBath: r.hasAttachedBath ?? false,
+                  hasBalcony: r.hasBalcony ?? false,
+                })),
+              }
+            : undefined,
+        lease: isLease
+          ? {
+              create: {
+                ownerName: b.lease.ownerName,
+                ownerPhone: b.lease.ownerPhone,
+                leaseRent: b.lease.leaseRent,
+                leaseStart: new Date(b.lease.leaseStart),
+                leaseEnd: new Date(b.lease.leaseEnd),
+                documentUrl: b.lease.documentUrl,
+              },
+            }
+          : undefined,
+      },
+      include: { rooms: true },
     });
-    await logActivity(req, { action: ACTIVITY.PROPERTY_CREATE, entityType: 'PROPERTY', entityId: property.id, metadata: { title: property.title } });
-    res.status(201).json({ success: true, message: 'Listing created', data: property });
+
+    await logActivity(req, {
+      action: ACTIVITY.PROPERTY_CREATE,
+      entityType: 'PROPERTY',
+      entityId: property.id,
+      metadata: { title: property.title, holderType: property.holderType, rooms: rooms.length },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: isLease ? 'Property submitted. It will go live after admin verification.' : 'Property created',
+      data: property,
+    });
   } catch (error) { next(error); }
 };
 
@@ -63,29 +124,54 @@ export const getLandlordRequests = async (req: Request, res: Response, next: Nex
 
 export const handleRentalRequest = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { status } = req.body;
+    const id = String(req.params.id);
+    const status = req.body?.status;
     if (status !== 'APPROVED' && status !== 'REJECTED') {
       return res.status(400).json({ success: false, message: 'Status must be APPROVED or REJECTED' });
     }
 
-    const id = String(req.params.id);
+    // Only the landlord who owns the property can answer the request
     const request = await prisma.rentalRequest.findFirst({
       where: { id, property: { landlordId: req.user!.id } },
     });
     if (!request) return res.status(404).json({ success: false, message: 'Request not found' });
     if (request.status !== 'PENDING') {
-      return res.status(409).json({ success: false, message: `Request is already ${request.status}` });
+      return res.status(400).json({ success: false, message: 'This request has already been handled' });
     }
 
-    const updatedRequest = await prisma.rentalRequest.update({ where: { id }, data: { status } });
-        await logActivity(req, {
+    if (status === 'APPROVED') {
+      const room = request.roomId
+        ? await prisma.room.findUnique({ where: { id: request.roomId }, select: { capacity: true } })
+        : null;
+      const taken = await bookedCount(
+        { propertyId: request.propertyId, roomId: request.roomId },
+        request.startDate,
+        request.endDate,
+        request.id
+      );
+      if (taken >= (room?.capacity ?? 1)) {
+        return res.status(409).json({ success: false, message: 'This room is already booked for these dates' });
+      }
+    }
+
+    const updatedRequest = await prisma.rentalRequest.update({
+      where: { id },
+      data: { status },
+    });
+
+    await logActivity(req, {
       action: status === 'APPROVED' ? ACTIVITY.RENTAL_REQUEST_APPROVED : ACTIVITY.RENTAL_REQUEST_REJECTED,
       entityType: 'RENTAL_REQUEST',
       entityId: id,
       rentalRequestId: id,
       metadata: { propertyId: request.propertyId, tenantId: request.tenantId },
     });
-    res.status(200).json({ success: true, message: `Request status updated to ${status}`, data: updatedRequest });
+
+    res.status(200).json({
+      success: true,
+      message: `Request ${status.toLowerCase()} successfully`,
+      data: updatedRequest,
+    });
   } catch (error) { next(error); }
 };
 

@@ -11,7 +11,7 @@ export const createPaymentIntent = async (req: Request, res: Response, next: Nex
   try {
     const rental = await prisma.rentalRequest.findUnique({
       where: { id: rentalRequestId },
-      include: { property: true, payment: true },
+      include: { property: true, payment: true, room: true },
     });
 
     if (!rental || rental.tenantId !== req.user!.id) {
@@ -37,7 +37,8 @@ export const createPaymentIntent = async (req: Request, res: Response, next: Nex
       return res.status(400).json({ success: false, message: 'Rental request is not approved for payment' });
     }
 
-    const amount = Math.round(rental.property.price * 100);
+    const unitPrice = rental.room?.price ?? rental.property.price;
+    const amount = Math.round(unitPrice * 100);
     const paymentIntent = await stripe.paymentIntents.create({
       amount,
       currency: 'usd',
@@ -215,6 +216,7 @@ export const getInvoice = async (req: Request, res: Response, next: NextFunction
       include: {
         rentalRequest: {
           include: {
+            room: true,
             tenant: { select: { id: true, name: true, email: true } },
             property: {
               include: { landlord: { select: { id: true, name: true, email: true } } },
@@ -229,6 +231,7 @@ export const getInvoice = async (req: Request, res: Response, next: NextFunction
     const rental = payment.rentalRequest;
     const allowed =
       req.user!.role === 'ADMIN' ||
+      req.user!.role === 'SUPER_ADMIN' ||
       rental.tenantId === req.user!.id ||
       rental.property.landlordId === req.user!.id;
     if (!allowed) {
@@ -270,7 +273,7 @@ export const getInvoice = async (req: Request, res: Response, next: NextFunction
         period: { startDate: rental.startDate, endDate: rental.endDate },
         items: [
           {
-            description: `Rent for ${rental.property.title}`,
+            description: `Rent for ${rental.property.title}${rental.room ? ` - ${rental.room.name}` : ''}`,
             quantity: 1,
             unitPrice: payment.amount,
             total: payment.amount,

@@ -21,23 +21,37 @@ export const getAllUsers = async (req: Request, res: Response, next: NextFunctio
 
 export const toggleUserBan = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { isBanned } = req.body;
+    const id = String(req.params.id);
+    const isBanned = req.body?.isBanned;
     if (typeof isBanned !== 'boolean') {
       return res.status(400).json({ success: false, message: 'isBanned must be true or false' });
     }
-
-    const id = String(req.params.id);
     if (id === req.user!.id) {
-      return res.status(400).json({ success: false, message: 'You cannot ban your own account' });
-    }
-    const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) return res.status(404).json({ success: false, message: 'User not found' });
-    if (target.role === 'ADMIN') {
-      return res.status(403).json({ success: false, message: 'Admin accounts cannot be banned' });
+      return res.status(400).json({ success: false, message: 'You cannot change your own status' });
     }
 
-    const user = await prisma.user.update({ where: { id }, data: { isBanned }, select: safeUserSelect });
-    await logActivity(req, { action: isBanned ? ACTIVITY.ADMIN_USER_BAN : ACTIVITY.ADMIN_USER_UNBAN, entityType: 'USER', entityId: id, metadata: { email: target.email } });
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, email: true, role: true } });
+    if (!target) return res.status(404).json({ success: false, message: 'User not found' });
+
+    // Admins cannot touch other admins; nobody touches a super admin here
+    const isSuper = req.user!.role === 'SUPER_ADMIN';
+    if (target.role === 'SUPER_ADMIN' || (target.role === 'ADMIN' && !isSuper)) {
+      return res.status(403).json({ success: false, message: 'You cannot change this account' });
+    }
+
+    const user = await prisma.user.update({
+      where: { id },
+      data: { isBanned },
+      select: { id: true, name: true, email: true, role: true, isBanned: true },
+    });
+
+    await logActivity(req, {
+      action: isBanned ? ACTIVITY.ADMIN_USER_BAN : ACTIVITY.ADMIN_USER_UNBAN,
+      entityType: 'USER',
+      entityId: id,
+      metadata: { email: target.email },
+    });
+
     res.status(200).json({ success: true, message: 'User status updated successfully', data: user });
   } catch (error) { next(error); }
 };

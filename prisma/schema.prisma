@@ -6,12 +6,17 @@ generator client {
   provider = "prisma-client-js"
 }
 
-
-
 enum Role {
   TENANT
   LANDLORD
   ADMIN
+  SUPER_ADMIN
+}
+
+enum GenderPref {
+  ANY
+  MALE
+  FEMALE
 }
 
 enum RequestStatus {
@@ -29,19 +34,21 @@ enum PaymentStatus {
 }
 
 model User {
-  id         String          @id @default(uuid())
-  email      String          @unique
-  password   String
-  name       String
-  avatar  String?
-  role       Role
-  isBanned   Boolean         @default(false)
-  properties Property[]
-  rentals    RentalRequest[]
-  reviews    Review[]
+  id           String          @id @default(uuid())
+  email        String          @unique
+  password     String
+  name         String
+  avatar       String?
+  role         Role
+  isBanned     Boolean         @default(false)
+  properties   Property[]
+  rentals      RentalRequest[]
+  reviews      Review[]
   activityLogs ActivityLog[]
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
+  permissions  String[]        @default([])
+  createdById  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 }
 
 model Category {
@@ -57,7 +64,7 @@ model Property {
   price       Float
   location    String
   amenities   String[]
-  images  String[]  @default([])
+  images      String[]        @default([])
   isAvailable Boolean         @default(true)
   categoryId  String
   category    Category        @relation(fields: [categoryId], references: [id])
@@ -67,6 +74,18 @@ model Property {
   reviews     Review[]
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
+
+  genderPref         GenderPref         @default(ANY)
+  university         String?
+  distanceKm         Float?
+  mealIncluded       Boolean            @default(false)
+  holderType         HolderType         @default(OWNER)
+  verificationStatus VerificationStatus @default(VERIFIED)
+  rooms              Room[]
+  lease              PropertyLease?
+
+  @@index([university])
+  @@index([holderType, verificationStatus])
 }
 
 model RentalRequest {
@@ -79,8 +98,12 @@ model RentalRequest {
   endDate    DateTime
   status     RequestStatus @default(PENDING)
   payment    Payment?
+  roomId     String?
+  room       Room?         @relation(fields: [roomId], references: [id])
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
+
+  @@index([roomId])
 }
 
 model Payment {
@@ -105,6 +128,7 @@ model Review {
   comment    String
   createdAt  DateTime @default(now())
 }
+
 model ActivityLog {
   id              String   @id @default(uuid())
   userId          String?
@@ -125,4 +149,49 @@ model ActivityLog {
   @@index([entityType, entityId])
   @@index([action, createdAt])
   @@index([createdAt])
+}
+
+enum HolderType {
+  OWNER
+  LEASEHOLDER
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+model Room {
+  id              String          @id @default(uuid())
+  propertyId      String
+  property        Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  name            String
+  price           Float
+  capacity        Int             @default(1)
+  hasAttachedBath Boolean         @default(false)
+  hasBalcony      Boolean         @default(false)
+  isAvailable     Boolean         @default(true)
+  rentals         RentalRequest[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([propertyId])
+}
+
+// Private: never include this in a public query
+model PropertyLease {
+  id           String    @id @default(uuid())
+  propertyId   String    @unique
+  property     Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  ownerName    String
+  ownerPhone   String
+  leaseRent    Float
+  leaseStart   DateTime
+  leaseEnd     DateTime
+  documentUrl  String
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 }
