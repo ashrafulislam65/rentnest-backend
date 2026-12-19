@@ -90,7 +90,8 @@ export const getTenantRentals = async (req: Request, res: Response, next: NextFu
   try {
     const rentals = await prisma.rentalRequest.findMany({
       where: { tenantId: req.user!.id },
-      include: { property: true, payment: true },
+      // include-er bhitore:
+      include: { property: true, room: { select: { id: true, name: true, price: true } } },
       orderBy: { createdAt: 'desc' },
     });
     res.status(200).json({ success: true, data: rentals });

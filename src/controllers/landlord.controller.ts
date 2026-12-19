@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import { ACTIVITY, logActivity } from '../services/activityLog.js';
 import { bookedCount } from '../services/availability.js';
+
 export const createProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const b = req.body;
@@ -76,11 +78,39 @@ export const createProperty = async (req: Request, res: Response, next: NextFunc
 export const updateProperty = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id);
-    const owned = await prisma.property.findFirst({ where: { id, landlordId: req.user!.id } });
+    const owned = await prisma.property.findFirst({
+      where: { id, landlordId: req.user!.id },
+      include: { _count: { select: { rooms: true } } },
+    });
     if (!owned) return res.status(404).json({ success: false, message: 'Listing not found' });
 
-    const property = await prisma.property.update({ where: { id }, data: req.body });
-    await logActivity(req, { action: ACTIVITY.PROPERTY_UPDATE, entityType: 'PROPERTY', entityId: id, metadata: { fields: Object.keys(req.body) } });
+    const b = req.body ?? {};
+    const data: Prisma.PropertyUncheckedUpdateInput = {};
+    if (b.title !== undefined) data.title = b.title;
+    if (b.description !== undefined) data.description = b.description;
+    if (b.location !== undefined) data.location = b.location;
+    if (b.categoryId !== undefined) data.categoryId = b.categoryId;
+    if (b.isAvailable !== undefined) data.isAvailable = b.isAvailable;
+    if (b.university !== undefined) data.university = b.university;
+    if (b.genderPref !== undefined) data.genderPref = b.genderPref;
+    if (b.mealIncluded !== undefined) data.mealIncluded = b.mealIncluded;
+    if (b.distanceKm !== undefined) data.distanceKm = b.distanceKm;
+    if (b.amenities !== undefined) data.amenities = b.amenities;
+    if (b.images !== undefined) data.images = b.images;
+    // Room thakle price room theke ashe, tai shudhu room-chhara flat-er price edit hobe
+    if (b.price !== undefined && owned._count.rooms === 0) data.price = b.price;
+
+    if (Object.keys(data).length === 0) {
+      return res.status(400).json({ success: false, message: 'Nothing to update' });
+    }
+
+    const property = await prisma.property.update({ where: { id }, data });
+    await logActivity(req, {
+      action: ACTIVITY.PROPERTY_UPDATE,
+      entityType: 'PROPERTY',
+      entityId: id,
+      metadata: { fields: Object.keys(data) },
+    });
     res.status(200).json({ success: true, message: 'Listing updated', data: property });
   } catch (error) { next(error); }
 };
@@ -115,6 +145,7 @@ export const getLandlordRequests = async (req: Request, res: Response, next: Nex
       include: {
         tenant: { select: { id: true, name: true, email: true, avatar: true } },
         property: true,
+        room: { select: { id: true, name: true, price: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -179,7 +210,7 @@ export const getLandlordProperties = async (req: Request, res: Response, next: N
   try {
     const properties = await prisma.property.findMany({
       where: { landlordId: req.user!.id },
-      include: { category: true },
+      include: { category: true, rooms: { orderBy: { price: 'asc' } } },
       orderBy: { createdAt: 'desc' },
     });
     res.status(200).json({ success: true, data: properties });
